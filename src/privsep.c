@@ -1043,6 +1043,9 @@ ps_daemonised(struct dhcpcd_ctx *ctx)
 	struct ps_process *psp;
 	ssize_t err = 0;
 
+	if (ctx->options & DHCPCD_DAEMONISED)
+		return 0;
+
 	dhcpcd_daemonised(ctx);
 
 	/* Echo the message to all processes */
