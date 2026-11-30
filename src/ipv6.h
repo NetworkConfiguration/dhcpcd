@@ -38,7 +38,12 @@
 
 #ifndef __linux__
 #if !defined(__QNX__) && !defined(__sun)
+#ifdef __GLIBC__
+#include <endian.h>
+#endif
+#if defined(BSD) || defined(__APPLE__)
 #include <sys/endian.h>
+#endif
 #endif
 #include <net/if.h>
 #ifndef __sun
