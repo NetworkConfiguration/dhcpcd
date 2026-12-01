@@ -1727,9 +1727,16 @@ if_handlelink(struct dhcpcd_ctx *ctx)
 int
 if_machinearch(char *str, size_t len)
 {
+#ifdef __APPLE__
+	/* HW_MACHINE_ARCH is unavailable; uname(3) already supplies it. */
+	UNUSED(str);
+	UNUSED(len);
+	return 0;
+#else
 	int mib[2] = { CTL_HW, HW_MACHINE_ARCH };
 
 	return sysctl(mib, sizeof(mib) / sizeof(mib[0]), str, &len, NULL, 0);
+#endif
 }
 
 #ifdef INET6
