@@ -37,7 +37,13 @@
 #include "if.h"
 
 #ifndef __linux__
-#if !defined(__QNX__) && !defined(__sun)
+#if defined(__APPLE__)
+#ifdef HAVE_SYS_ENDIAN_H
+#include <sys/endian.h>
+#else
+#include <machine/endian.h>
+#endif
+#elif !defined(__QNX__) && !defined(__sun)
 #include <sys/endian.h>
 #endif
 #include <net/if.h>
