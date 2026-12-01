@@ -1379,9 +1379,11 @@ dhcp6_sendmessage(struct interface *ifp, void (*callback)(void *))
 			DHCP6_RAND_MAX :
 			DHCP6_RAND_MAX - DHCP6_RAND_MIN);
 		int lr = (int)lru - (state->RTC == 0 ? 0 : DHCP6_RAND_MAX);
-		RT = state->RT +
-		    (unsigned int)((float)state->RT *
-			((float)lr / DHCP6_RAND_DIV));
+		int rd = (int)((float)state->RT * ((float)lr / DHCP6_RAND_DIV));
+		if (rd < 0)
+			RT = state->RT - (unsigned int)-rd;
+		else
+			RT = state->RT + (unsigned int)rd;
 
 		if (if_is_link_up(ifp))
 			logdebugx("%s: %s %s (xid 0x%02x%02x%02x)%s%s,"
