@@ -417,6 +417,7 @@ CFLAGS+=	-Wreturn-type -Wswitch -Wshadow
 CFLAGS+=	-Wcast-qual -Wwrite-strings
 CFLAGS+=	-Wformat=2
 CFLAGS+=	-Wpointer-sign -Wmissing-noreturn
+CFLAGS+=	-Wmissing-include-dirs
 EOF
 
 	case "$OS" in

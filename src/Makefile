@@ -16,7 +16,7 @@ include		${TOP}/iconfig.mk
 
 CSTD?=		c99
 CFLAGS+=	-std=${CSTD}
-CPPFLAGS+=	-I${TOP} -I${TOP}/src -I./crypt -I${TOP}/vendor
+CPPFLAGS+=	-I${TOP} -I${TOP}/src -I${TOP}/vendor
 
 SRCS+=		${DHCPCD_SRCS} ${PRIVSEP_SRCS}
 DHCPCD_DEF?=	dhcpcd-definitions.conf
