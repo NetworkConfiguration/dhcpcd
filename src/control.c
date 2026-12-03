@@ -243,7 +243,7 @@ control_handle_write(struct fd_list *fd)
 			// We don't get ELE_HANGUP for some reason
 			logerr("%s: write", __func__);
 		}
-		control_hangup(fd);
+		/* The event callback owns connection cleanup. */
 		return -1;
 	}
 
