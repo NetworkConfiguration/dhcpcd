@@ -1729,7 +1729,9 @@ if_machinearch(char *str, size_t len)
 {
 	int mib[2] = { CTL_HW, HW_MACHINE_ARCH };
 
-	return sysctl(mib, sizeof(mib) / sizeof(mib[0]), str, &len, NULL, 0);
+	if (sysctl(mib, sizeof(mib) / sizeof(mib[0]), str, &len, NULL, 0) == -1)
+		return -1;
+	return (int)strlen(str);
 }
 
 #ifdef INET6
