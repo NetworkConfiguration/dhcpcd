@@ -141,8 +141,9 @@ bpf_read(struct bpf *bpf, void *data, size_t len)
 	if (bytes == -1)
 		return -1;
 	if (msg.msg_flags & MSG_TRUNC) {
-		errno = ENOBUFS;
-		return -1;
+		/* Treat a truncated packet as empty so consumers discard it. */
+		bpf->bpf_flags |= BPF_EOF;
+		return 0;
 	}
 	bpf->bpf_flags |= BPF_EOF; /* We only ever read one packet. */
 	bpf->bpf_flags &= ~BPF_PARTIALCSUM;
