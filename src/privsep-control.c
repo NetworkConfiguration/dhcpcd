@@ -339,6 +339,12 @@ ps_ctl_start(struct dhcpcd_ctx *ctx)
 		psp->psp_work_fd = work_fd[0];
 		close(work_fd[1]);
 		close(listen_fd[1]);
+		/* The control proxy now owns its channel to the
+		 * privileged proxy. */
+		if (ctx->ps_root_ctl_fd != -1) {
+			close(ctx->ps_root_ctl_fd);
+			ctx->ps_root_ctl_fd = -1;
+		}
 		ctx->ps_control = control_new(ctx, listen_fd[0], FD_LISTEN);
 		if (ctx->ps_control == NULL)
 			return -1;
