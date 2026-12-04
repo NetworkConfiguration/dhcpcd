@@ -73,20 +73,14 @@ bpf_open(const struct interface *ifp,
 	if (bpf->bpf_buffer == NULL)
 		goto eexit;
 
-	bpf->bpf_fd = xsocket(PF_PACKET, SOCK_RAW | SOCK_CXNB,
-	    htons(ETH_P_ALL));
+	/* Protocol zero defers reception until bind selects the interface. */
+	bpf->bpf_fd = xsocket(PF_PACKET, SOCK_RAW | SOCK_CXNB, 0);
 	if (bpf->bpf_fd == -1)
-		goto eexit;
-
-	/* We cannot validate the correct interface,
-	 * so we MUST set this first. */
-	if (bind(bpf->bpf_fd, &su.sa, sizeof(su.sll)) == -1)
 		goto eexit;
 
 	if (filter(bpf, ia) != 0)
 		goto eexit;
 
-	/* In the ideal world, this would be set before the bind and filter. */
 #ifdef PACKET_AUXDATA
 	n = 1;
 	if (setsockopt(bpf->bpf_fd, SOL_PACKET, PACKET_AUXDATA, &n,
@@ -96,14 +90,8 @@ bpf_open(const struct interface *ifp,
 	}
 #endif
 
-	/*
-	 * At this point we could have received packets for the wrong
-	 * interface or which don't pass the filter.
-	 * Linux should flush upon setting the filter like every other OS.
-	 * There is no way of flushing them from userland.
-	 * As such, consumers need to inspect each packet to ensure it's valid.
-	 * Or to put it another way, don't trust the Linux BPF filter.
-	 */
+	if (bind(bpf->bpf_fd, &su.sa, sizeof(su.sll)) == -1)
+		goto eexit;
 
 	return bpf;
 
