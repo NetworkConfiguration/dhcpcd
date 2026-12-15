@@ -332,6 +332,11 @@ eloop_event_add(struct eloop *eloop, int fd, unsigned short events,
 		return -1;
 	}
 
+	/* ELE_HANGUP is reported by every backend on hangup (kqueue EV_EOF,
+	 * epoll EPOLLHUP, ppoll POLLHUP).
+	 * EVFILT_PROCDESC only adds process-exit monitoring,
+	 * so ELE_HANGUP is valid everywhere - never reject registering it. */
+
 	TAILQ_FOREACH(e, &eloop->events, next) {
 		if (e->fd == fd)
 			break;
@@ -382,7 +387,12 @@ eloop_event_delete(struct eloop *eloop, int fd)
 {
 	struct eloop_event *e;
 #if defined(USE_KQUEUE)
-	struct kevent ke[2], *kep = &ke[0];
+#ifdef EVFILT_PROCDESC
+	struct kevent ke[3];
+#else
+	struct kevent ke[2];
+#endif
+	struct kevent *kep = &ke[0];
 	size_t n;
 #endif
 	int error;
@@ -412,6 +422,13 @@ eloop_event_delete(struct eloop *eloop, int fd)
 		EV_SET(kep++, (uintptr_t)fd, EVFILT_WRITE, EV_DELETE, 0, 0, e);
 		n++;
 	}
+#ifdef EVFILT_PROCDESC
+	if (e->events & ELE_HANGUP) {
+		EV_SET(kep++, (uintptr_t)fd, EVFILT_PROCDESC, EV_DELETE,
+		    NOTE_EXIT, 0, e);
+		n++;
+	}
+#endif
 	if (n != 0 && kevent(eloop->fd, ke, (KEVENT_N)n, NULL, 0, NULL) == -1)
 		error = -1;
 #elif defined(USE_EPOLL)
@@ -623,19 +640,17 @@ eloop_open(void)
 	fd = kqueue1(O_CLOEXEC);
 #elif defined(KQUEUE_CLOEXEC)
 	fd = kqueuex(KQUEUE_CLOEXEC);
-#elif defined(USE_KQUEUE) && defined(__APPLE__)
-	/* macOS does not allow setting CLOEXEC on kqueue.
-	 * This should not be a problem because eloop consumers
-	 * fork and exec rather than just exec and kqueue is
-	 * automatically closed on fork. */
-	fd = kqueue();
 #elif defined(USE_KQUEUE)
 	int flags;
 
 	fd = kqueue();
+	if (fd == -1)
+		return -1;
+
+	/* FD_CLOEXEC may already be set */
 	flags = fcntl(fd, F_GETFD, 0);
-	if (!(flags != -1 && !(flags & FD_CLOEXEC) &&
-		fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == 0)) {
+	if (flags == -1 || (!(flags & FD_CLOEXEC) &&
+		fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == -1)) {
 		close(fd);
 		return -1;
 	}
@@ -884,6 +899,7 @@ eloop_kqueueevents(struct kevent *ke)
 	else if (ke->filter == EVFILT_WRITE)
 		events = ELE_WRITE;
 #ifdef EVFILT_PROCDESC
+	/* Treat a process exiting like a fd reporting EOF. */
 	else if (ke->filter == EVFILT_PROCDESC && ke->fflags & NOTE_EXIT)
 		/* exit status is in ke->data
 		 * should we do anything with it? */
@@ -1034,6 +1050,9 @@ eloop_run_kqueue(struct eloop *eloop, const struct timespec *ts)
 		}
 		events = eloop_kqueueevents(ke);
 		e = (struct eloop_event *)ke->udata;
+		/* The event may have been deleted by a prior callback. */
+		if (e->fd == -1)
+			continue;
 		e->cb(e->cb_arg, events);
 	}
 
@@ -1111,6 +1130,9 @@ eloop_run_ppoll(struct eloop *eloop, const struct timespec *ts)
 	TAILQ_FOREACH(e, &eloop->events, next) {
 		if (eloop->exitnow || eloop->events_invalid)
 			break;
+		/* The event may have been deleted by a prior callback. */
+		if (e->fd == -1)
+			continue;
 		/* Skip freshly added events */
 		if ((pfd = e->pollfd) == NULL)
 			continue;
