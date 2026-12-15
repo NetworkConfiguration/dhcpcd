@@ -649,7 +649,8 @@ eloop_open(void)
 
 	/* FD_CLOEXEC may already be set */
 	flags = fcntl(fd, F_GETFD, 0);
-	if (flags == -1 || (!(flags & FD_CLOEXEC) &&
+	if (flags == -1 ||
+	    (!(flags & FD_CLOEXEC) &&
 		fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == -1)) {
 		close(fd);
 		return -1;
