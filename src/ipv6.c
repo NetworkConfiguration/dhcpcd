@@ -1037,14 +1037,21 @@ void
 ipv6_freedrop_addrs(struct ipv6_addrhead *addrs, int drop,
     unsigned int notflags, const struct interface *ifd)
 {
-	struct ipv6_addr *ap, *apn, *apf;
+	struct ipv6_addr *ap, *apn, *apf, *aplast;
 	struct timespec now;
 
 #ifdef SMALL
 	UNUSED(ifd);
 #endif
 	timespecclear(&now);
+	/* When dropping from the interface list, ipv6_addaddr() below can
+	 * append a copy of the address to this same list.
+	 * Only walk the addresses that were there when we started,
+	 * otherwise we keep finding the copies and never finish. */
+	aplast = TAILQ_LAST(addrs, ipv6_addrhead);
 	TAILQ_FOREACH_SAFE(ap, addrs, next, apn) {
+		if (ap == aplast)
+			apn = NULL;
 		if (ap->flags & notflags)
 			continue;
 #ifndef SMALL
