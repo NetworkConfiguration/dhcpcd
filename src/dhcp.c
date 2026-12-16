@@ -245,8 +245,10 @@ get_option(struct dhcpcd_ctx *ctx, const struct bootp *bootp, size_t bootp_len,
 				}
 				if (bp == NULL)
 					bp = ctx->opt_buffer;
-				memcpy(bp, op, ol);
-				bp += ol;
+				if (ol != 0) {
+					memcpy(bp, op, ol);
+					bp += ol;
+				}
 			}
 			ol = l;
 			op = p;
