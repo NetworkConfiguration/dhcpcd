@@ -193,6 +193,8 @@ plus any example hooks configure resolves (such as YP-related hooks when opted i
 are installed to `$(datadir)/dhcpcd/hooks` only when you pass `--with-eghook` or
 `--with-eghooks` and at least one such hook is found; copy them from there to
 `$(libexecdir)/dhcpcd-hooks` for use.
+Pass `--without-eghooks` to disable this even if `EGHOOKSCRIPTS` is set in the
+environment or earlier `--with-eghook` options were given.
 The configure program attempts to find hooks for systems you have installed.
 To add more simply
 `./configure --with-hook=ntp.conf`
