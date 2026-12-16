@@ -1258,14 +1258,15 @@ link_netlink(struct dhcpcd_ctx *ctx, void *arg, struct nlmsghdr *nlm)
 	if (mtu != NULL)
 		ifp->mtu = (int)*(unsigned int *)RTA_DATA(mtu);
 
-	/* Re-read hardware address and friends */
-	if (!(ifi->ifi_flags & IFF_UP)) {
+	/* Re-read hardware address, even while up (it can change, e.g. due
+	 * to MAC randomization).  Absent IFLA_ADDRESS clears the cache; a
+	 * malformed one is skipped, keeping the existing address. */
+	{
 		void *hwa = hwaddr != NULL ? RTA_DATA(hwaddr) : NULL;
 		uint8_t hwl = l2addr_len(ifi->ifi_type);
 
-		if (hwaddr != NULL && hwaddr->rta_len != RTA_LENGTH(hwl))
-			hwa = NULL;
-		dhcpcd_handlehwaddr(ifp, ifi->ifi_type, hwa, hwl);
+		if (hwaddr == NULL || hwaddr->rta_len == RTA_LENGTH(hwl))
+			dhcpcd_handlehwaddr(ifp, ifi->ifi_type, hwa, hwl);
 	}
 
 	dhcpcd_handlecarrier(ifp, if_carrier_from_flags(ifi->ifi_flags),
