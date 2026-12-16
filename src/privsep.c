@@ -410,6 +410,12 @@ ps_startprocess(struct ps_process *psp,
 			close(ctx->ps_log_root_fd);
 			ctx->ps_log_root_fd = -1;
 		}
+		/* Only the control proxy talks to the privileged proxy
+		 * over this channel. */
+		if (ctx->ps_ctl != psp && ctx->ps_root_ctl_fd != -1) {
+			close(ctx->ps_root_ctl_fd);
+			ctx->ps_root_ctl_fd = -1;
+		}
 #ifdef PRIVSEP_RIGHTS
 		if (ps_rights_limit_stdio() == -1) {
 			logerr("ps_rights_limit_stdio");
@@ -1200,9 +1206,6 @@ ps_freeprocesses(struct dhcpcd_ctx *ctx, struct ps_process *notthis)
 
 	TAILQ_FOREACH_SAFE(psp, &ctx->ps_processes, next, psn) {
 		if (psp == notthis)
-			continue;
-		/* control needs root access to work out user group */
-		if (ctx->ps_ctl == notthis && psp == ctx->ps_root)
 			continue;
 		ps_freeprocess(psp);
 	}

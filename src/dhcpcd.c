@@ -2189,7 +2189,7 @@ main(int argc, char **argv, char **envp)
 	ctx.dhcp6_wfd = -1;
 #endif
 #ifdef PRIVSEP
-	ctx.ps_log_fd = ctx.ps_log_root_fd = -1;
+	ctx.ps_log_fd = ctx.ps_log_root_fd = ctx.ps_root_ctl_fd = -1;
 	TAILQ_INIT(&ctx.ps_processes);
 #endif
 

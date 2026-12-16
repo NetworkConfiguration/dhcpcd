@@ -204,6 +204,7 @@ struct dhcpcd_ctx {
 	int ps_data_fd;		    /* data returned from processes */
 	int ps_log_fd;		    /* chroot logging */
 	int ps_log_root_fd;	    /* outside chroot log reader */
+	int ps_root_ctl_fd;	    /* control proxy <-> privileged proxy */
 	struct fd_list *ps_control; /* Queue for the above */
 	void *ps_buf;		    /* IPC buffer */
 	size_t ps_buflen;	    /* IPC buffer length */

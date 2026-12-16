@@ -67,10 +67,9 @@ struct psr_error {
 };
 
 static ssize_t
-ps_root_doreaderror(struct dhcpcd_ctx *ctx, struct psr_error *pse, void **data,
-    size_t *datalen, bool mallocdata)
+ps_root_doreaderror(struct dhcpcd_ctx *ctx, int fd, struct psr_error *pse,
+    void **data, size_t *datalen, bool mallocdata)
 {
-	int fd = PS_ROOT_FD(ctx);
 	ssize_t len;
 
 #define PSR_ERROR(e)                  \
@@ -120,13 +119,13 @@ error:
 	return -1;
 }
 
-ssize_t
-ps_root_readerror(struct dhcpcd_ctx *ctx, void *data, size_t len)
+static ssize_t
+ps_root_readerrorfd(struct dhcpcd_ctx *ctx, int fd, void *data, size_t len)
 {
 	struct psr_error pse = { .psr_result = -1 };
 
 	/* Any error on the stream socket means we need to exit. */
-	if (ps_root_doreaderror(ctx, &pse, &data, &len, false) == -1) {
+	if (ps_root_doreaderror(ctx, fd, &pse, &data, &len, false) == -1) {
 		eloop_exit(ctx->eloop, EXIT_FAILURE);
 		return -1;
 	}
@@ -136,12 +135,19 @@ ps_root_readerror(struct dhcpcd_ctx *ctx, void *data, size_t len)
 }
 
 ssize_t
+ps_root_readerror(struct dhcpcd_ctx *ctx, void *data, size_t len)
+{
+	return ps_root_readerrorfd(ctx, PS_ROOT_FD(ctx), data, len);
+}
+
+ssize_t
 ps_root_mreaderror(struct dhcpcd_ctx *ctx, void **data, size_t *len)
 {
 	struct psr_error pse = { .psr_result = -1 };
 
 	/* Any error on the stream socket means we need to exit. */
-	if (ps_root_doreaderror(ctx, &pse, data, len, true) == -1) {
+	if (ps_root_doreaderror(ctx, PS_ROOT_FD(ctx), &pse, data, len, true) ==
+	    -1) {
 		eloop_exit(ctx->eloop, EXIT_FAILURE);
 		return -1;
 	}
@@ -153,8 +159,7 @@ ps_root_mreaderror(struct dhcpcd_ctx *ctx, void **data, size_t *len)
 }
 
 static ssize_t
-ps_root_writeerror(struct dhcpcd_ctx *ctx, ssize_t result, void *data,
-    size_t len)
+ps_root_writeerror(int fd, ssize_t result, void *data, size_t len)
 {
 	struct psr_error psr = {
 		.psr_result = result,
@@ -167,7 +172,6 @@ ps_root_writeerror(struct dhcpcd_ctx *ctx, ssize_t result, void *data,
 	};
 	struct msghdr msg = { .msg_iov = iov, .msg_iovlen = __arraycount(iov) };
 	ssize_t err;
-	int fd = PS_ROOT_FD(ctx);
 
 #ifdef PRIVSEP_DEBUG
 	logdebugx("%s: result %zd errno %d", __func__, result, errno);
@@ -637,7 +641,7 @@ ps_root_recvmsgcb(void *arg, struct ps_msghdr *psm, struct msghdr *msg)
 		break;
 	}
 
-	err = ps_root_writeerror(ctx, err, rdata, rlen);
+	err = ps_root_writeerror(PS_ROOT_FD(ctx), err, rdata, rlen);
 	if (free_rdata)
 		free(rdata);
 	return err;
@@ -652,6 +656,67 @@ ps_root_recvmsg(void *arg, unsigned short events)
 	if (ps_recvpsmsg(psp->psp_ctx, psp->psp_fd, events, ps_root_recvmsgcb,
 		psp->psp_ctx) == -1)
 		logerr(__func__);
+}
+
+static void
+ps_root_ctlclose(struct dhcpcd_ctx *ctx)
+{
+	if (ctx->ps_root_ctl_fd == -1)
+		return;
+	eloop_event_delete(ctx->eloop, ctx->ps_root_ctl_fd);
+	close(ctx->ps_root_ctl_fd);
+	ctx->ps_root_ctl_fd = -1;
+}
+
+/*
+ * The control proxy has its own socket to us so that its replies can never
+ * be confused with replies meant for the manager.
+ * It runs unprivileged and only needs to know if a connecting user is in
+ * a group, so that is the only request we accept from it.
+ * If the control proxy goes away we just stop listening; the manager
+ * deals with the control proxy exiting.
+ */
+static void
+ps_root_ctlrecv(void *arg, unsigned short events)
+{
+	struct dhcpcd_ctx *ctx = arg;
+	int fd = ctx->ps_root_ctl_fd;
+	struct ps_msghdr psm;
+	uint8_t data[sizeof(uid_t) + sizeof(gid_t) + sizeof(gid_t)];
+	ssize_t len;
+
+	if (events & ELE_HANGUP)
+		goto close;
+	if (!(events & ELE_READ))
+		logerrx("%s: unexpected event 0x%04x", __func__, events);
+
+	len = recv(fd, &psm, sizeof(psm), MSG_WAITALL);
+	if (len == 0)
+		goto close;
+	if (len != (ssize_t)sizeof(psm)) {
+		logerr("%s: recv", __func__);
+		goto close;
+	}
+
+	if (psm.ps_cmd != PS_USER_INGROUP || psm.ps_namelen != 0 ||
+	    psm.ps_controllen != 0 || psm.ps_datalen != sizeof(data)) {
+		logerrx("%s: invalid request 0x%04x", __func__, psm.ps_cmd);
+		goto close;
+	}
+
+	len = recv(fd, data, sizeof(data), MSG_WAITALL);
+	if (len != (ssize_t)sizeof(data)) {
+		logerr("%s: recv data", __func__);
+		goto close;
+	}
+
+	errno = 0;
+	len = ps_root_douser_ingroup(data, sizeof(data));
+	if (ps_root_writeerror(fd, len, NULL, 0) != -1)
+		return;
+
+close:
+	ps_root_ctlclose(ctx);
 }
 
 #ifdef PLUGIN_DEV
@@ -889,6 +954,7 @@ ps_root_start(struct dhcpcd_ctx *ctx)
 	};
 	struct ps_process *psp;
 	int logfd[2] = { -1, -1 }, datafd[2] = { -1, -1 };
+	int ctlfd[2] = { -1, -1 };
 	pid_t pid;
 
 	if (eloop_openfdwaiter(ctx->eloop) == -1 && errno != 0)
@@ -909,6 +975,19 @@ ps_root_start(struct dhcpcd_ctx *ctx)
 		return -1;
 #endif
 
+	/* The control proxy gets its own channel to us.
+	 * It must not share the manager's, otherwise when both have a
+	 * request in flight each can read the reply meant for the other. */
+	if (!(ctx->options & DHCPCD_TEST)) {
+		if (xsocketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0,
+			ctlfd) == -1)
+			return -1;
+#ifdef PRIVSEP_RIGHTS
+		if (ps_rights_limit_fdpair(ctlfd) == -1)
+			return -1;
+#endif
+	}
+
 	psp = ctx->ps_root = ps_newprocess(ctx, &id);
 	if (psp == NULL)
 		return -1;
@@ -927,12 +1006,25 @@ ps_root_start(struct dhcpcd_ctx *ctx)
 			return -1;
 		ctx->ps_data_fd = datafd[1];
 		close(datafd[0]);
+		if (ctlfd[0] != -1) {
+			close(ctlfd[0]);
+			ctx->ps_root_ctl_fd = ctlfd[1];
+			if (eloop_event_add(ctx->eloop, ctx->ps_root_ctl_fd,
+				ELE_READ, ps_root_ctlrecv, ctx) == -1)
+				return -1;
+		}
 		return 0;
 	} else if (pid == -1)
 		return -1;
 
 	logsetfd(logfd[0]);
 	close(logfd[1]);
+
+	/* Held for the control proxy; ps_ctl_start hands it over. */
+	if (ctlfd[0] != -1) {
+		close(ctlfd[1]);
+		ctx->ps_root_ctl_fd = ctlfd[0];
+	}
 
 	ctx->ps_data_fd = datafd[0];
 	close(datafd[1]);
@@ -1012,6 +1104,8 @@ ps_root_stop(struct dhcpcd_ctx *ctx)
 		close(ctx->ps_data_fd);
 		ctx->ps_data_fd = -1;
 	}
+
+	ps_root_ctlclose(ctx);
 
 	free(ctx->ps_buf);
 
@@ -1169,12 +1263,14 @@ ps_root_user_ingroup(struct dhcpcd_ctx *ctx, uid_t uid, gid_t gid, gid_t grpid)
 		.msg_iov = iov,
 		.msg_iovlen = __arraycount(iov),
 	};
+	/* Only the control proxy asks this, over its own channel. */
+	int fd = ctx->ps_root_ctl_fd;
 
-	if (ps_sendmsg(ctx, PS_ROOT_FD(ctx), PS_USER_INGROUP, 0, &msg) == -1) {
+	if (ps_sendmsg(ctx, fd, PS_USER_INGROUP, 0, &msg) == -1) {
 		logerr(__func__);
 		return -1;
 	}
-	return ps_root_readerror(ctx, NULL, 0);
+	return ps_root_readerrorfd(ctx, fd, NULL, 0);
 }
 
 #ifdef PRIVSEP_GETHOSTNAME
