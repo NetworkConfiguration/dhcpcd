@@ -1207,8 +1207,13 @@ dhcp_readfile(struct dhcpcd_ctx *ctx, const char *file, void **data,
 				return (ssize_t)bytes;
 			}
 
-			/* We need a bigger buffer. It may have started out
-			 * larger than needed, so grow it from its size. */
+			/* The read filled the buffer, so grow it.
+			 * Add to its size, not to needed: the caller's
+			 * buffer can be larger than needed to start with
+			 * (ctx->io_buf holds the definitions file when
+			 * they are not embedded). needed += BUFSIZ would
+			 * then not grow it and the next read would ask
+			 * for 0 bytes, ending the input early. */
 			needed = *len + BUFSIZ;
 		}
 	}
