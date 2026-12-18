@@ -33,16 +33,21 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "config.h"
+
 #ifdef __GLIBC__
 #  include <endian.h>
 #endif
-#if defined(BSD) || defined(__APPLE__)
-#  ifndef __QNX__
+#if defined(__APPLE__)
+#  ifdef HAVE_SYS_ENDIAN_H
 #    include <sys/endian.h>
+#  else
+#    include <machine/endian.h>
 #  endif
+#elif defined(BSD) && !defined(__QNX__)
+#  include <sys/endian.h>
 #endif
 
-#include "config.h"
 #include "sha256.h"
 
 #if BYTE_ORDER == BIG_ENDIAN

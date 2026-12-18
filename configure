@@ -1359,6 +1359,8 @@ EOF
 fi
 if [ "$BE64ENC" = no ]; then
 	echo "#include			\"compat/endian.h\"" >>$CONFIG_H
+else
+	echo "#define	HAVE_SYS_ENDIAN_H" >>$CONFIG_H
 fi
 
 if [ -z "$FLS64" ]; then
