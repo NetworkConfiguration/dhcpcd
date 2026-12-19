@@ -1259,7 +1259,7 @@ link_netlink(struct dhcpcd_ctx *ctx, void *arg, struct nlmsghdr *nlm)
 		ifp->mtu = (int)*(unsigned int *)RTA_DATA(mtu);
 
 	/* Re-read hardware address and friends */
-	if (!(ifi->ifi_flags & IFF_UP)) {
+	{
 		void *hwa = hwaddr != NULL ? RTA_DATA(hwaddr) : NULL;
 		uint8_t hwl = l2addr_len(ifi->ifi_type);
 
