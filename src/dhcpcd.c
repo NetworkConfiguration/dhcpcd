@@ -1320,11 +1320,8 @@ dhcpcd_handlehwaddr(struct interface *ifp, uint16_t hwtype, const void *hwaddr,
 {
 	char buf[sizeof(ifp->hwaddr) * 3];
 
-	/* No address clears the cache; a present but invalid one is ignored. */
-	if (hwaddr == NULL)
+	if (hwaddr == NULL || !if_valid_hwaddr(hwaddr, hwlen))
 		hwlen = 0;
-	else if (!if_valid_hwaddr(hwaddr, hwlen))
-		return;
 
 	if (hwlen > sizeof(ifp->hwaddr)) {
 		errno = ENOBUFS;
