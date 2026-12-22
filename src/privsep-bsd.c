@@ -135,6 +135,12 @@ ps_root_doioctldom(struct dhcpcd_ctx *ctx, int domain, unsigned long req,
 		return -1;
 	}
 
+	/* Check that the data is at least the right length. */
+	if (len < IOCPARM_LEN(req)) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	return ioctl(s, req, data, len);
 }
 
