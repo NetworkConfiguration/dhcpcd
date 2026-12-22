@@ -822,6 +822,22 @@ ipv6_addaddr1(struct ipv6_addr *ia, struct timespec *now)
 			return 0; /* Well, we did add the address */
 		}
 		memcpy(iaf, ia, sizeof(*iaf));
+#ifndef SMALL
+		/* The copy is not linked in pd_pfxs and does not own
+		 * any delegations. Clear all delegation state: the copy
+		 * can be freed by ipv6_freeaddr() (the RTM_DELADDR path
+		 * of ipv6_handleifa(), ipv6_deleteaddr()) while the
+		 * original's delegations are still live, and a stale
+		 * pd_next or copied pd_pfxs would corrupt those lists.
+		 *
+		 * The inherited dadcallback is no reason to retain
+		 * delegating_prefix: ipv6_handleifa() invokes the copy's
+		 * callback before syncing the D6 original, so DAD
+		 * completion is always driven by the original. */
+		iaf->flags &= ~(IPV6_AF_PFXDELEGATION | IPV6_AF_DELEGATED);
+		TAILQ_INIT(&iaf->pd_pfxs);
+		iaf->delegating_prefix = NULL;
+#endif
 		TAILQ_INSERT_TAIL(&state->addrs, iaf, next);
 	}
 

@@ -2587,10 +2587,8 @@ dhcp6_deprecatedele(struct ipv6_addr *ia)
 		if (ipv6_doaddr(da, &now) != -1)
 			continue;
 
-		/* Delegation deleted, forget it. */
-		TAILQ_REMOVE(&ia->pd_pfxs, da, pd_next);
-
-		/* Delete it from the interface. */
+		/* Delete it from the interface. ipv6_freeaddr() also
+		 * removes the delegation from the parent's pd_pfxs. */
 		state = D6_STATE(da->iface);
 		if (state == NULL)
 			continue; /* unlikely */
@@ -2615,8 +2613,6 @@ dhcp6_deprecateaddrs(struct ipv6_addrhead *addrs)
 {
 	struct ipv6_addr *ia, *ian;
 #ifndef SMALL
-	bool again;
-
 again:
 #endif
 
@@ -2639,11 +2635,12 @@ again:
 
 #ifndef SMALL
 		/* If we delegated from this prefix, deprecate or remove
-		 * the delegations. */
-		if (ia->flags & IPV6_AF_PFXDELEGATION)
-			again = dhcp6_deprecatedele(ia);
-		else
-			again = false;
+		 * the delegations. Deletion may invalidate the next
+		 * pointer so restart before processing ia, as the
+		 * REQUEST path continues the loop. */
+		if ((ia->flags & IPV6_AF_PFXDELEGATION) &&
+		    dhcp6_deprecatedele(ia))
+			goto again;
 #endif
 
 		if (ia->flags & IPV6_AF_REQUEST) {
@@ -2656,11 +2653,6 @@ again:
 		if (!(ia->flags & IPV6_AF_EXTENDED))
 			ipv6_deleteaddr(ia);
 		ipv6_freeaddr(ia);
-#ifndef SMALL
-		/* Deletion may invalidate the next pointer so restart */
-		if (again)
-			goto again;
-#endif
 	}
 }
 
