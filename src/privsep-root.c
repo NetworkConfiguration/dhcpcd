@@ -223,6 +223,20 @@ ps_root_doioctl(int fd, unsigned long req, void *data, size_t len)
 		return -1;
 	}
 
+	/* Check that the data is at least the right length. */
+#ifdef IOCPARM_LEN
+	if (len < IOCPARM_LEN(req)) {
+		errno = EINVAL;
+		return -1;
+	}
+#else
+	/* Currently all the above ioctls are struct ifreq. */
+	if (len < sizeof(struct ifreq)) {
+		errno = EINVAL;
+		return -1;
+	}
+#endif
+
 #ifdef IOCTL_REQUEST_TYPE
 	memcpy(&reqt, &req, sizeof(reqt));
 	return ioctl(fd, reqt, data, len);
