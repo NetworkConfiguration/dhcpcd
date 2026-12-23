@@ -1044,12 +1044,8 @@ err:
 int
 if_address(unsigned char cmd, const struct ipv4_addr *ia)
 {
-	int r;
 	struct in_aliasreq ifra;
 	struct dhcpcd_ctx *ctx = ia->iface->ctx;
-
-	memset(&ifra, 0, sizeof(ifra));
-	strlcpy(ifra.ifra_name, ia->iface->name, sizeof(ifra.ifra_name));
 
 #define ADDADDR(var, addr)                       \
 	do {                                     \
@@ -1057,15 +1053,32 @@ if_address(unsigned char cmd, const struct ipv4_addr *ia)
 		(var)->sin_len = sizeof(*(var)); \
 		(var)->sin_addr = *(addr);       \
 	} while (/*CONSTCOND*/ 0)
+
+	if (cmd == RTM_DELADDR) {
+		struct ifreq ifr = { .ifr_flags = 0 };
+		struct sockaddr_in *sin =
+		    (struct sockaddr_in *)(void *)&ifr.ifr_addr;
+
+		strlcpy(ifr.ifr_name, ia->iface->name, sizeof(ifr.ifr_name));
+		ADDADDR(sin, &ia->addr);
+		return if_ioctl(ctx, SIOCDIFADDR, &ifr, sizeof(ifr));
+	}
+
+	if (cmd != RTM_NEWADDR) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	memset(&ifra, 0, sizeof(ifra));
+	strlcpy(ifra.ifra_name, ia->iface->name, sizeof(ifra.ifra_name));
+
 	ADDADDR(&ifra.ifra_addr, &ia->addr);
 	ADDADDR(&ifra.ifra_mask, &ia->mask);
-	if (cmd == RTM_NEWADDR && ia->brd.s_addr != INADDR_ANY)
+	if (ia->brd.s_addr != INADDR_ANY)
 		ADDADDR(&ifra.ifra_broadaddr, &ia->brd);
 #undef ADDADDR
 
-	r = if_ioctl(ctx, cmd == RTM_DELADDR ? SIOCDIFADDR : SIOCAIFADDR, &ifra,
-	    sizeof(ifra));
-	return r;
+	return if_ioctl(ctx, SIOCAIFADDR, &ifra, sizeof(ifra));
 }
 
 #if !(defined(HAVE_IFADDRS_ADDRFLAGS) && defined(HAVE_IFAM_ADDRFLAGS))
@@ -1116,6 +1129,27 @@ if_address6(unsigned char cmd, const struct ipv6_addr *ia)
 	struct in6_addr mask;
 	struct dhcpcd_ctx *ctx = ia->iface->ctx;
 
+#define ADDADDR(v, addr)                     \
+	{                                    \
+		(v)->sin6_family = AF_INET6; \
+		(v)->sin6_len = sizeof(*v);  \
+		(v)->sin6_addr = *(addr);    \
+	}
+
+	if (cmd == RTM_DELADDR) {
+		struct in6_ifreq ifr = { .ifr_name = { '\0' } };
+
+		strlcpy(ifr.ifr_name, ia->iface->name, sizeof(ifr.ifr_name));
+		ADDADDR(&ifr.ifr_ifru.ifru_addr, &ia->addr);
+		ipv6_setscope(&ifr.ifr_ifru.ifru_addr, ia->iface->index);
+		return if_ioctl6(ctx, SIOCDIFADDR_IN6, &ifr, sizeof(ifr));
+	}
+
+	if (cmd != RTM_NEWADDR) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	strlcpy(ifa.ifra_name, ia->iface->name, sizeof(ifa.ifra_name));
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 	/* This is a bug - the kernel should work this out. */
@@ -1133,13 +1167,6 @@ if_address6(unsigned char cmd, const struct ipv6_addr *ia)
 	if (ia->flags & IPV6_AF_TEMPORARY)
 		ifa.ifra_flags |= IN6_IFF_TEMPORARY;
 #endif
-
-#define ADDADDR(v, addr)                     \
-	{                                    \
-		(v)->sin6_family = AF_INET6; \
-		(v)->sin6_len = sizeof(*v);  \
-		(v)->sin6_addr = *(addr);    \
-	}
 
 	ADDADDR(&ifa.ifra_addr, &ia->addr);
 	ipv6_setscope(&ifa.ifra_addr, ia->iface->index);
@@ -1179,7 +1206,7 @@ if_address6(unsigned char cmd, const struct ipv6_addr *ia)
 
 #if !((defined(__NetBSD_Version__) && __NetBSD_Version__ >= 799003600) || \
     (defined(__OpenBSD__) && OpenBSD >= 201605))
-	if (cmd == RTM_NEWADDR && !(ia->flags & IPV6_AF_ADDED)) {
+	if (!(ia->flags & IPV6_AF_ADDED)) {
 		ifa.ifra_lifetime.ia6t_vltime = ND6_INFINITE_LIFETIME;
 		ifa.ifra_lifetime.ia6t_pltime = ND6_INFINITE_LIFETIME;
 		(void)if_ioctl6(ctx, SIOCAIFADDR_IN6, &ifa, sizeof(ifa));
@@ -1203,9 +1230,7 @@ if_address6(unsigned char cmd, const struct ipv6_addr *ia)
 	ifa.ifra_lifetime.ia6t_pltime = ia->prefix_pltime;
 #endif
 
-	return if_ioctl6(ctx,
-	    cmd == RTM_DELADDR ? SIOCDIFADDR_IN6 : SIOCAIFADDR_IN6, &ifa,
-	    sizeof(ifa));
+	return if_ioctl6(ctx, SIOCAIFADDR_IN6, &ifa, sizeof(ifa));
 }
 
 int
