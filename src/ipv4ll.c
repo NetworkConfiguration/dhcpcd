@@ -35,7 +35,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define ELOOP_QUEUE IPV4LL
+#define ELOOP_QUEUE ELOOP_IPV4LL
 #include "config.h" // IWYU pragma: keep
 #include "arp.h"
 #include "common.h"
@@ -206,6 +206,55 @@ ipv4ll_freearp(struct interface *ifp)
 #define ipv4ll_freearp(ifp)
 #endif
 
+void
+ipv4ll_yield_arp(struct interface *ifp, const struct in_addr *addr)
+{
+	struct ipv4ll_state *state;
+
+	assert(ifp != NULL);
+	if (addr == NULL)
+		return;
+	if ((state = IPV4LL_STATE(ifp)) == NULL)
+		return;
+#ifndef KERNEL_RFC5227
+	if (state->arp == NULL || state->arp->addr.s_addr != addr->s_addr)
+		return;
+
+	/* DHCP is taking this address; release IPv4LL's ARP state
+	 * so it is not reused with mismatched callbacks. */
+	ipv4ll_freearp(ifp);
+	state->running = false;
+#endif
+}
+
+void
+ipv4ll_yield_addr(struct interface *ifp, const struct in_addr *addr)
+{
+	struct ipv4ll_state *state;
+
+	assert(ifp != NULL);
+	if (addr == NULL)
+		return;
+	if ((state = IPV4LL_STATE(ifp)) == NULL)
+		return;
+
+	if (state->addr != NULL && state->addr->addr.s_addr == addr->s_addr)
+		goto release;
+#ifndef KERNEL_RFC5227
+	if (state->arp != NULL && state->arp->addr.s_addr == addr->s_addr)
+		goto release;
+#endif
+	return;
+
+release:
+	/* The IPv4LL state must not reference an address that is no
+	 * longer its own; clearing running allows IPv4LL to
+	 * re-establish an address. */
+	ipv4ll_freearp(ifp);
+	state->addr = NULL;
+	state->running = false;
+}
+
 static void
 ipv4ll_not_found(struct interface *ifp)
 {
@@ -214,6 +263,15 @@ ipv4ll_not_found(struct interface *ifp)
 
 	state = IPV4LL_STATE(ifp);
 	ia = ipv4_iffindaddr(ifp, &state->pickedaddr, &inaddr_llmask);
+
+	/* DHCP could have leased this address; back off rather than
+	 * adopt or re-add the record. */
+	if (dhcp_leased_addr(ifp, &state->pickedaddr)) {
+		ipv4ll_freearp(ifp);
+		state->running = false;
+		return;
+	}
+
 #ifdef IN_IFF_NOTREADY
 	if (ia == NULL || ia->addr_flags & IN_IFF_NOTREADY)
 #endif
@@ -279,9 +337,13 @@ ipv4ll_defend_failed(struct interface *ifp)
 	struct ipv4ll_state *state = IPV4LL_STATE(ifp);
 
 	ipv4ll_freearp(ifp);
-	if (ifp->options->options & DHCPCD_CONFIGURE)
+	/* DHCP could have freed the address while we defended it. */
+	if (state->addr != NULL && (ifp->options->options & DHCPCD_CONFIGURE))
 		ipv4_deladdr(state->addr, 1);
 	state->addr = NULL;
+	/* Still probing for a replacement address, so keep IPv4LL
+	 * running even though the delete above cleared it. */
+	state->running = true;
 	rt_build(ifp->ctx, AF_INET);
 	script_runreason(ifp, "IPV4LL");
 	ipv4ll_pickaddr(ifp);
@@ -365,6 +427,13 @@ ipv4ll_start(void *arg)
 	if (ia == NULL)
 		ia = ipv4_iffindlladdr(ifp);
 
+	/* DHCP could have leased this address; IPv4LL must not
+	 * share a record with it. */
+	if (ia != NULL && dhcp_leased_addr(ifp, &ia->addr)) {
+		state->running = false;
+		return;
+	}
+
 	repick = false;
 #ifdef IN_IFF_DUPLICATED
 	if (ia != NULL && ia->addr_flags & IN_IFF_DUPLICATED) {
@@ -414,7 +483,20 @@ ipv4ll_start_arp(void *arg)
 
 	state = IPV4LL_STATE(ifp);
 
+	/* DHCP could have leased the candidate address while a probe
+	 * was pending; do not start ARP over a DHCP-owned address. */
+	if (dhcp_leased_addr(ifp, &state->pickedaddr)) {
+		state->running = false;
+		return;
+	}
+
 	ipv4ll_freearp(ifp);
+	/* We just released our state; any state still present for the
+	 * candidate is DHCP's and must not be reused. */
+	if (arp_find(ifp, &state->pickedaddr) != NULL) {
+		state->running = false;
+		return;
+	}
 	state->arp = astate = arp_new(ifp, &state->pickedaddr);
 	if (state->arp == NULL)
 		return;
@@ -557,6 +639,9 @@ ipv4ll_handleifa(int cmd, struct ipv4_addr *ia, pid_t pid)
 		if (ifp->options->options & DHCPCD_CONFIGURE)
 			ipv4_deladdr(ia, 1);
 		state->addr = NULL;
+		/* Still probing for a replacement address, so keep IPv4LL
+		 * running even though the delete above cleared it. */
+		state->running = true;
 		rt_build(ifp->ctx, AF_INET);
 		ipv4ll_found(ifp);
 		return NULL;
