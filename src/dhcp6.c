@@ -3741,6 +3741,8 @@ dhcp6_recvmsg(struct dhcpcd_ctx *ctx, struct msghdr *msg, struct ipv6_addr *ia)
 	const struct dhcp6_state *state;
 	uint8_t *o;
 	uint16_t ol;
+	uint8_t duid[DUID_LEN], *dp;
+	size_t duid_len;
 
 	inet_ntop(AF_INET6, &from->sin6_addr, sfrom, sizeof(sfrom));
 	if (len < sizeof(struct dhcp6_message)) {
@@ -3759,17 +3761,18 @@ dhcp6_recvmsg(struct dhcpcd_ctx *ctx, struct msghdr *msg, struct ipv6_addr *ia)
 	}
 
 	r = (struct dhcp6_message *)msg->msg_iov[0].iov_base;
-
-	uint8_t duid[DUID_LEN], *dp;
-	size_t duid_len;
 	o = dhcp6_findmoption(r, len, D6_OPTION_CLIENTID, &ol);
-	if (ifp->options->options & DHCPCD_ANONYMOUS) {
+
+	/* Not all interfaces have options configured.
+	 * An inactive interface should still follow the same rules. */
+	if (ifp->options != NULL && ifp->options->options & DHCPCD_ANONYMOUS) {
 		duid_len = duid_make(duid, ifp, DUID_LL);
 		dp = duid;
 	} else {
 		duid_len = ctx->duid_len;
 		dp = ctx->duid;
 	}
+
 	if (o == NULL || ol != duid_len || memcmp(o, dp, ol) != 0) {
 		logdebugx("%s: incorrect client ID from %s", ifp->name, sfrom);
 		return;
