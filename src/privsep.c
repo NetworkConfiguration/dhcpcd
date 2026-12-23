@@ -802,28 +802,29 @@ ps_unrollmsg(struct msghdr *msg, struct ps_msghdr *psm, const void *data,
 	socklen_t cmsg_padlen = CALC_CMSG_PADLEN(psm->ps_controllen,
 	    psm->ps_namelen);
 
+	/* Check that the name, padding and control regions fit within
+	 * len, so that the subtractions below cannot underflow. */
+	if (psm->ps_namelen > len || cmsg_padlen > len - psm->ps_namelen ||
+	    psm->ps_controllen > len - psm->ps_namelen - cmsg_padlen) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	namep = UNCONST(data);
 	controlp = namep + psm->ps_namelen + cmsg_padlen;
 	datap = controlp + psm->ps_controllen;
 
 	if (psm->ps_namelen != 0) {
-		if (psm->ps_namelen > len) {
-			errno = EINVAL;
-			return -1;
-		}
 		msg->msg_name = namep;
 		len -= psm->ps_namelen;
+		len -= cmsg_padlen;
 	} else
 		msg->msg_name = NULL;
 	msg->msg_namelen = psm->ps_namelen;
 
 	if (psm->ps_controllen != 0) {
-		if (psm->ps_controllen > len) {
-			errno = EINVAL;
-			return -1;
-		}
 		msg->msg_control = controlp;
-		len -= psm->ps_controllen + cmsg_padlen;
+		len -= psm->ps_controllen;
 	} else
 		msg->msg_control = NULL;
 	msg->msg_controllen = psm->ps_controllen;
@@ -1115,7 +1116,17 @@ ps_recvpsmsg(struct dhcpcd_ctx *ctx, int fd, unsigned short events,
 	}
 
 	cmsg_padlen = CALC_CMSG_PADLEN(psm.ps_controllen, psm.ps_namelen);
-	dlen = psm.ps_namelen + psm.ps_controllen + cmsg_padlen +
+	/* Check that the message length does not overflow. */
+	if (psm.ps_controllen > SIZE_MAX - psm.ps_namelen ||
+	    cmsg_padlen > SIZE_MAX - psm.ps_namelen - psm.ps_controllen ||
+	    psm.ps_datalen >
+		SIZE_MAX - psm.ps_namelen - psm.ps_controllen - cmsg_padlen) {
+		errno = EINVAL;
+		len = -1;
+		goto stop;
+	}
+
+	dlen = (size_t)psm.ps_namelen + psm.ps_controllen + cmsg_padlen +
 	    psm.ps_datalen;
 	if (dlen != 0) {
 		if (ps_bufalloc(ctx, dlen) == -1)
