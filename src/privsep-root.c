@@ -212,6 +212,9 @@ ps_root_doioctl(int fd, unsigned long req, void *data, size_t len)
 #ifdef SIOCSIFHWADDR
 	case SIOCSIFHWADDR: /* FALLTHROUGH */
 #endif
+#ifdef SIOCSIFLLADDR
+	case SIOCSIFLLADDR: /* FALLTHROUGH */
+#endif
 #ifdef SIOCGIFPRIORITY
 	case SIOCGIFPRIORITY: /* FALLTHROUGH */
 #endif
