@@ -1194,16 +1194,27 @@ dhcp_readfile(struct dhcpcd_ctx *ctx, const char *file, void **data,
 				*len = needed;
 			}
 
-			left = *len - bytes;
+			/* Keep a byte for the NUL terminator */
+			left = *len - bytes - 1;
 			nread = read(fileno(stdin), p, left);
 			if (nread == -1)
 				return -1;
 			bytes += (size_t)nread;
-			if ((size_t)nread < left || nread == 0)
+			if ((size_t)nread < left || nread == 0) {
+				/* NUL terminate as readfile() does, as
+				 * get_line() needs it */
+				((uint8_t *)*data)[bytes] = '\0';
 				return (ssize_t)bytes;
+			}
 
-			/* We need a bigger buffer */
-			needed += BUFSIZ;
+			/* The read filled the buffer, so grow it.
+			 * Add to its size, not to needed: the caller's
+			 * buffer can be larger than needed to start with
+			 * (ctx->io_buf holds the definitions file when
+			 * they are not embedded). needed += BUFSIZ would
+			 * then not grow it and the next read would ask
+			 * for 0 bytes, ending the input early. */
+			needed = *len + BUFSIZ;
 		}
 	}
 
