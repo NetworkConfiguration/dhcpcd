@@ -61,6 +61,8 @@ struct ipv4ll_state {
 	(IPV4LL_CSTATE((ifp)) && !IPV4LL_CSTATE((ifp))->down && \
 	    (IPV4LL_CSTATE((ifp))->addr != NULL))
 
+void ipv4ll_yield_arp(struct interface *, const struct in_addr *);
+void ipv4ll_yield_addr(struct interface *, const struct in_addr *);
 int ipv4ll_subnetroute(rb_tree_t *, struct interface *);
 int ipv4ll_defaultroute(rb_tree_t *, struct interface *);
 ssize_t ipv4ll_env(FILE *, const char *, const struct interface *);

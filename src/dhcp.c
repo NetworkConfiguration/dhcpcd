@@ -2227,6 +2227,9 @@ dhcp_arp_new(struct interface *ifp, struct in_addr *addr)
 {
 	struct arp_state *astate;
 
+#if defined(IPV4LL) && !defined(KERNEL_RFC5227)
+	ipv4ll_yield_arp(ifp, addr);
+#endif
 	astate = arp_new(ifp, addr);
 	if (astate == NULL)
 		return NULL;
@@ -4291,6 +4294,16 @@ dhcp_abort(struct interface *ifp)
 
 	if (state != NULL && state->added)
 		rt_build(ifp->ctx, AF_INET);
+}
+
+bool
+dhcp_leased_addr(const struct interface *ifp, const struct in_addr *addr)
+{
+	const struct dhcp_state *state = D_CSTATE(ifp);
+
+	if (state == NULL || state->addr == NULL)
+		return false;
+	return state->addr->addr.s_addr == addr->s_addr;
 }
 
 struct ipv4_addr *

@@ -38,6 +38,7 @@
 #undef __FAVOR_BSD
 
 #include <limits.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "arp.h"
@@ -264,6 +265,7 @@ int dhcp_get_routes(rb_tree_t *, struct interface *);
 ssize_t dhcp_env(FILE *, const char *, const struct interface *,
     const struct bootp *, size_t);
 
+bool dhcp_leased_addr(const struct interface *, const struct in_addr *);
 struct ipv4_addr *dhcp_handleifa(int, struct ipv4_addr *, pid_t pid);
 void dhcp_drop(struct interface *, const char *);
 void dhcp_start(struct interface *);
