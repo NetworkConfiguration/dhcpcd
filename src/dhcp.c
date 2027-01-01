@@ -447,27 +447,44 @@ ssize_t
 print_rfc3361(FILE *fp, const uint8_t *data, size_t dl)
 {
 	uint8_t enc;
-	char sip[NS_MAXDNAME];
+	char *sip;
 	struct in_addr addr;
+	ssize_t sl;
 
 	if (dl < 2) {
 		errno = EINVAL;
-		return 0;
+		return -1;
 	}
 
 	enc = *data++;
 	dl--;
 	switch (enc) {
 	case 0:
-		if (decode_rfc1035(sip, sizeof(sip), data, dl) == -1)
+		/* The option holds a list of names, each limited to
+		 * DNS_MAX_NAME_LENGTH, but the list itself is not.
+		 * Decode once to determine the full length. */
+		sl = decode_rfc1035(NULL, 0, data, dl);
+		if (sl == -1)
 			return -1;
-		if (efprintf(fp, "%s", sip) == -1)
+		if (sl == 0) {
+			if (fputc('\0', fp) == EOF)
+				return -1;
+			break;
+		}
+		sip = malloc((size_t)sl + 1);
+		if (sip == NULL)
 			return -1;
+		if (decode_rfc1035(sip, (size_t)sl + 1, data, dl) == -1 ||
+		    efprintf(fp, "%s", sip) == -1) {
+			free(sip);
+			return -1;
+		}
+		free(sip);
 		break;
 	case 1:
 		if (dl % 4 != 0) {
 			errno = EINVAL;
-			break;
+			return -1;
 		}
 		addr.s_addr = INADDR_BROADCAST;
 		for (; dl != 0;
@@ -485,7 +502,7 @@ print_rfc3361(FILE *fp, const uint8_t *data, size_t dl)
 		break;
 	default:
 		errno = EINVAL;
-		return 0;
+		return -1;
 	}
 
 	return 1;
