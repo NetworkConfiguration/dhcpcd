@@ -552,7 +552,7 @@ decode_rfc1035(char *out, size_t len, const uint8_t *p, size_t pl)
 		}
 
 		/* Don't count the trailing NUL */
-		if (d_len > NS_MAXDNAME + 1) {
+		if (d_len > DNS_MAX_NAME_LENGTH + 1) {
 			errno = E2BIG;
 			return -1;
 		}
@@ -826,24 +826,41 @@ print_option(FILE *fp, const char *prefix, const struct dhcp_opt *opt,
 		goto done;
 
 	if (opt->type & OT_RFC1035) {
-		char domain[NS_MAXDNAME];
+		char *domain;
 
-		sl = decode_rfc1035(domain, sizeof(domain), data, dl);
+		/* The option holds a list of names, each limited to
+		 * DNS_MAX_NAME_LENGTH, but the list itself is not.
+		 * Decode once to determine the full length. */
+		sl = decode_rfc1035(NULL, 0, data, dl);
 		if (sl == -1)
 			goto err;
 		if (sl == 0)
 			goto done;
-		if (!valid_domainname(domain, opt->type))
+		domain = malloc((size_t)sl + 1);
+		if (domain == NULL)
 			goto err;
-		return efprintf(fp, "%s", domain);
+		if (decode_rfc1035(domain, (size_t)sl + 1, data, dl) == -1 ||
+		    !valid_domainname(domain, opt->type)) {
+			free(domain);
+			goto err;
+		}
+		sl = efprintf(fp, "%s", domain);
+		free(domain);
+		return sl;
 	}
 
 #ifdef INET
-	if (opt->type & OT_RFC3361)
-		return print_rfc3361(fp, data, dl);
+	if (opt->type & OT_RFC3361) {
+		if (print_rfc3361(fp, data, dl) == -1)
+			goto err;
+		return 1;
+	}
 
-	if (opt->type & OT_RFC3442)
-		return print_rfc3442(fp, data, dl);
+	if (opt->type & OT_RFC3442) {
+		if (print_rfc3442(fp, data, dl) == -1)
+			goto err;
+		return 1;
+	}
 #endif
 
 	/* Produces a space separated list of URIs.
