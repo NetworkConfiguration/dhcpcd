@@ -545,6 +545,10 @@ ipv4_deladdr(struct ipv4_addr *addr, int keeparp)
 
 			dstate = D_STATE(ap->iface);
 			TAILQ_REMOVE(&state->addrs, ap, next);
+#ifdef IPV4LL
+			/* The IPv4LL state must not outlive the address. */
+			ipv4ll_yield_addr(ap->iface, &ap->addr);
+#endif
 			free(ap);
 
 			if (dstate && dstate->addr == ap) {
@@ -816,6 +820,12 @@ ipv4_applyaddr(void *arg)
 	if (old_ia && old_ia->addr.s_addr != lease->addr.s_addr)
 		ipv4_deladdr(old_ia, 0);
 
+#ifdef IPV4LL
+	/* DHCP has leased an IPv4LL address and can free it again.
+	 * Clear only now the address is applied, so a failed refresh
+	 * retains IPv4LL ownership. */
+	ipv4ll_yield_addr(ifp, &ia->addr);
+#endif
 	state->addr = ia;
 	state->added = STATE_ADDED;
 
