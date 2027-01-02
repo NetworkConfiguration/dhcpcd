@@ -1801,6 +1801,12 @@ doauth:
 				dhcpcd_drop_af(ifp, 1, af);
 			else
 				stop_interface(ifp);
+			/* A release can finish after we return (the DHCP
+			 * RELEASE delay, the DHCPv6 Reply), so keep
+			 * DHCPCD_STOPPING as it is now for dhcpcd_dropped()
+			 * to deactivate the interface. */
+			orig_opts &= ~DHCPCD_STOPPING;
+			orig_opts |= ifo->options & DHCPCD_STOPPING;
 			ifo->options = orig_opts;
 		}
 		goto out;
