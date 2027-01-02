@@ -174,7 +174,9 @@ filemtime(const char *file, time_t *time)
 /* Handy routine to read very long lines in text files.
  * This means we read the whole line and avoid any nasty buffer overflows.
  * We strip leading space and avoid comment lines, making the code that calls
- * us smaller. */
+ * us smaller.
+ * The buffer must be NUL terminated, but buflen need not count the
+ * terminator, as readfile() does not. */
 char *
 get_line(char **__restrict buf, size_t *__restrict buflen)
 {
@@ -187,9 +189,10 @@ get_line(char **__restrict buf, size_t *__restrict buflen)
 			return NULL;
 		c = memchr(*buf, '\n', *buflen);
 		if (c == NULL) {
+			/* The last line need not end in a newline */
 			c = memchr(*buf, '\0', *buflen);
 			if (c == NULL)
-				return NULL;
+				c = *buf + *buflen;
 			*buflen = (size_t)(c - *buf);
 			*buf = NULL;
 		} else {
@@ -206,6 +209,9 @@ get_line(char **__restrict buf, size_t *__restrict buflen)
 	for (c = p; *c != '\0'; c++) {
 		if (*c == '\\') {
 			c++; /* escaped */
+			/* A backslash at the end escapes nothing */
+			if (*c == '\0')
+				break;
 			continue;
 		}
 		if (*c == '"')
