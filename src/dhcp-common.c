@@ -586,7 +586,7 @@ valid_domainname(char *lbl, int type)
 {
 	char *slbl = lbl, *lst = NULL;
 	unsigned char c;
-	int len = 0;
+	int len = 0, nlen = 0;
 	bool start = true, errset = false;
 
 	if (lbl == NULL || *lbl == '\0') {
@@ -610,18 +610,30 @@ valid_domainname(char *lbl, int type)
 			}
 			if (len)
 				len = 0;
+			nlen = 0;
 			continue;
 		}
 		if (c == '.') {
 			if (*lbl == '.')
 				break;
 			len = 0;
+			/* Count the dot, but do not check the length:
+			 * dots cannot be adjacent, so only a terminal
+			 * dot can exceed the limit, and the absolute
+			 * form of a maximum length name still fits in
+			 * the 255 octet wire limit. */
+			nlen++;
 			continue;
 		}
 		if (((c == '-' || c == '_') && !start && *lbl != ' ' &&
 			*lbl != '\0') ||
 		    isalnum(c)) {
 			if (++len > NS_MAXLABEL) {
+				errno = ERANGE;
+				errset = true;
+				break;
+			}
+			if (++nlen > DNS_MAX_NAME_LENGTH) {
 				errno = ERANGE;
 				errset = true;
 				break;
