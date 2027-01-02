@@ -177,6 +177,7 @@ static void dhcp6_startrebind(void *arg);
 static void dhcp6_recvaddr(void *, unsigned short);
 static void dhcp6_startdecline(struct interface *);
 static void dhcp6_startrequest(struct interface *);
+static void dhcp6_finishrelease(void *);
 
 #ifdef SMALL
 #define dhcp6_hasprefixdelegation(a) (0)
@@ -1405,8 +1406,15 @@ dhcp6_sendmessage(struct interface *ifp, void (*callback)(void *))
 		}
 	}
 
-	if (!if_is_link_up(ifp))
+	if (!if_is_link_up(ifp)) {
+		/* We cannot send a RELEASE without a link and carrier
+		 * changes are ignored while stopping, so nothing would
+		 * retry it. Finish the release so the interface stops. */
+		if (state->state == DH6S_RELEASE)
+			eloop_timeout_add_sec(ctx->eloop, 0,
+			    dhcp6_finishrelease, ifp);
 		return 0;
+	}
 
 	/* Update the elapsed time */
 	dhcp6_updateelapsed(ifp, state->send, state->send_len);
